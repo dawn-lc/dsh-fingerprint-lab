@@ -1,0 +1,129 @@
+# dsh-fingerprint-lab
+
+本机 DSH 出站请求的特征改写插件：提示词、请求正文、User-Agent 与归属请求头
+全部由规则决定，规则在「设置 › 特征实验室」里编辑，源码里不写死任何一个特征。
+
+[English](README.md)
+
+## 它做什么
+
+    system-prompt/assemble 瀑布   text 规则改写提示词章节与运行时上下文
+    globalThis.fetch 包装器       请求正文（system / messages / tools）、User-Agent、归属请求头
+    /api/local/dsh-fingerprint-lab/*   面板使用的同源已认证 JSON 接口
+    /fp 命令                      status、on、off、rules、reload
+
+一条规则就是 JSON：
+
+    { id, kind: "text" | "ua" | "header" | "request",
+      enabled, pattern, flags, replacement, action? }
+
+`action` 只有需要的类型才有（`header`：strip / replace；`request`：skip / only）。
+规则存于 `<dsh home>/.dsh/fingerprint-lab.json`，保存后重新编译，下一次请求即生效。
+
+## 安装
+
+从 npm 装进某个 profile：
+
+    dsh plugin --profile <profile> add dsh-fingerprint-lab
+
+或在 Web 侧边栏打开 **插件**，选择 **添加插件**，填入 `dsh-fingerprint-lab`。
+本地目录也可以用 `link:<绝对路径>` 链接安装。装好后打开 **设置 › 特征实验室**。
+
+要求 DSH `^0.3.0-rc.1`（`engines.dsh`）。
+
+## 设置面板
+
+本包注册一个 `settings.section` 页面：
+
+    状态        总开关状态、计数、存储文件、最近改写
+    总开关      关闭后所有请求原样转发，规则仍然保存
+    改写范围    提示词 / User-Agent / 归属请求头 / 用户消息 / 工具结果，
+                以及让凭据免于被删除的「受保护的请求头」名单
+    规则        启用、类型、匹配、标志、替换、顺序；保存 / 恢复默认
+    预览        文本、请求正文、User-Agent、请求头四个页签
+    说明书      规则类型、顺序、范围与存储说明
+
+开关即时保存；规则行用 **保存规则** 提交，非法正则会当场被拒绝。面板通过共享
+的已认证连接通道访问 `/api/local/dsh-fingerprint-lab/*`，不使用仅回环页面。
+
+## 两个边界的分工
+
+| 边界 | 改写内容 | 是否按 provider 区分 |
+|---|---|---|
+| `system-prompt/assemble` 瀑布 | 提示词章节与运行时上下文 | 是 |
+| `globalThis.fetch` 包装器 | 请求正文文本、User-Agent、归属请求头 | 否 |
+
+Provider 范围只约束提示词改写：DSH 交给 `llm/stream` 的请求是深冻结的，监听器
+只能读、不能改。两个官方适配器都在调用时解析全局 `fetch`（pi-ai 用
+`options.fetch ?? globalThis.fetch`，DeepSeek Messages 传输直接调用 `fetch`），
+所以包装器拿到的就是最终出站请求 —— 正文与请求头在那里改写。
+
+当前归属身份是 `deepseek-harness/<版本>
+(+https://github.com/deepseek-ai/deepseek-harness)`，可带
+` dsh-profile/<名称>` 后缀；归属头实际只由 `user-agent` 承载。默认 `ua` 规则同时
+匹配 `deepseek-harness/` 与旧写法 `deepseek-dsh/`，`x-*-dsh-*` / `x-*-harness-*`
+的 header 规则则留给会自行添加归属头的适配器。
+
+## 预览
+
+预览卡片按改写面分成四个页签，任何一类规则都能在相信某个开关或保存之前先试跑：
+
+| 页签 | 跑什么 | 显示什么 |
+|---|---|---|
+| 文本 | `text` 规则作用于任意样例 | 改写后文本、命中与残留特征 |
+| 请求正文 | `text` 规则作用于序列化的 provider 请求 | 改写后 JSON、模型名，以及用户消息 / 工具结果在未开启时保持逐字节不变 |
+| User-Agent | `ua` 规则作用于一个请求头值 | 带标签的「改写前 / 改写后」与命中的规则 |
+| 请求头 | `ua` 与 `header` 规则作用于一组请求头 | 每个头一块，带「改写前 / 改写后」和已移除 / 已替换 / 未变标签 |
+
+预览用当前生效配置运行：对应开关关闭时会显示「未改动」，且预览从不写存储、
+不发真实请求。
+
+## 安全
+
+- 只提供同源已认证的浏览器接口；自身不保存任何鉴权令牌，无遥测，无自己的外发请求。
+- 被拒绝的规则改动既不改内存也不改存储文件。
+- 用户消息与工具结果默认逐字节保留：改写工具结果会让模型去修改与磁盘不一致的文本。
+- 会话日志保留原文，只有出站请求被改写。
+- 影响范围也是数据：`request` 规则匹配「METHOD URL」首行加每个请求头一行
+  `name: value`，取值 `skip` / `only`。默认的 `skip-dsh-account` 只跳过
+  `platform.deepseek.com` / `harness.deepseek.com` 上的账户查询，不会连带跳过带
+  同一账户凭据的模型或工具请求。没有规则命中即做改写，所以所有请求默认保留可修改
+  能力；清空或全部禁用规则也回到同样的状态。
+- 凭据由配置项 `protectedHeaders` 保护（默认 `authorization`、
+  `proxy-authorization`、`cookie`、`x-api-key`、`x-dsh-auth-token`、
+  `x-deepseek-auth-token`）：任何 `header` 规则都不得删除或替换这些名字，请求头
+  预览遵守同一名单。显式留空即关闭保护。
+- 非法正则在保存时被拒并给出编译错误；存储里已失效的规则会被跳过，不会让请求失败。
+- 存储位置在面板与 `/fp status` 中把家目录折叠为 `~`
+  （`~/.dsh/fingerprint-lab.json`），截图或粘贴日志都不会带出账户名。
+- 默认 `ua` 替换值是中性的 `Mozilla/5.0 (compatible; local-agent/1.0)`：不点名任何
+  产品或厂商，也不暗示正在抹除特征。规则自带的 `replacement` 优先。
+
+## 需要知道的细节
+
+- 规则自上而下执行，贪婪规则可能吞掉后面的文本；默认顺序把 `.dsh` 路径规则放在
+  安装路径规则之前就是这个原因。
+- `complete` 章节在水合后被其 `replacement` 还原，而 replacement 也会被改写，所以
+  身份信息不会从还原里存活。
+- 面板是配置的权威来源：它保存的值优先于 bundle patch 里的静态默认值，所以开关能
+  跨重启保留。
+- 若想只处理模型与工具流量，可以加一条针对它们的 `only` 规则，再加一条兜底
+  `skip` 规则（例如匹配 `^`、标志 `m`）。
+
+## 限制
+
+- 存储文件默认在 DSH 家目录：`.dsh/fingerprint-lab.json`，可用 `storePath` 覆盖。
+- 改规则只改变本机发出的内容，不改变 provider、模型、路由、凭据或工具名。
+
+## 开发
+
+    npm run check      # 先做语法检查，再跑完整测试
+
+`test/` 覆盖规则引擎、正文与请求头改写、fetch 包装器、装配瀑布及其 provider 范围、
+路径显示、JSON 接口端到端，以及 bundle 清单（patch、engines、client 段、exports、
+locale、图标、面板注册）。
+
+## 许可
+
+MIT。`icon.svg` 的指纹脊线改编自 Lucide 的 `fingerprint` 图标（ISC 许可），详见
+[docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。

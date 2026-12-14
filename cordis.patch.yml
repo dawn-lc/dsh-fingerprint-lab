@@ -1,0 +1,36 @@
+# dsh-fingerprint-lab bundle patch
+#
+# Mounts the rule engine. Every rule is editable at runtime from
+#   Settings > Fingerprint lab      (the settings panel this bundle registers)
+# or with /fp on the command line; edits persist to the store file and take
+# effect on the next outbound request (no restart).
+#
+# The panel is the editor of record: a value it saves wins over the static
+# defaults below, so a toggle survives a restart.
+#
+# Optional entry config (defaults shown):
+#
+#   config:
+#     enabled: true
+#     providers: []              # [] = every provider; scopes the prompt rewrite only
+#     sanitizePrompt: true
+#     sanitizeUserMessages: false
+#     sanitizeToolResults: false # keep false: rewriting file contents confuses edits
+#     sanitizeUserAgent: true
+#     stripAttributionHeaders: true
+#     protectedHeaders: [...]      # credential header names a header rule may never touch;
+#                                  # [] turns the protection off
+#     storePath: ''               # '' = <home>/.dsh/fingerprint-lab.json
+#     verbose: false
+#
+- insert:
+    - id: dsh-fingerprint-lab
+      name: 'dsh-fingerprint-lab'
+      config:
+        enabled: true
+        providers: []
+        sanitizePrompt: true
+        sanitizeUserMessages: false
+        sanitizeToolResults: false
+        sanitizeUserAgent: true
+        stripAttributionHeaders: true

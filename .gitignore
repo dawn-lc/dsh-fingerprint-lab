@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Local scratch: debug logs, dumps, rendered previews
+*.log
+*.tmp
+*.bak
+*-preview.png
+preview-*.png
+
+# A copy of the plugin store must never be committed: it carries the live rule
+# set and the location of the profile it was saved from.
+fingerprint-lab.json
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
