@@ -13,7 +13,7 @@
 #   config:
 #     enabled: true
 #     providers: []              # [] = every provider; scopes the prompt rewrite only
-#     sanitizePrompt: true
+#     sanitizePrompt: false      # text rewriting (prompt + request body) is opt-in
 #     sanitizeUserMessages: false
 #     sanitizeToolResults: false # keep false: rewriting file contents confuses edits
 #     sanitizeUserAgent: true
@@ -29,7 +29,7 @@
       config:
         enabled: true
         providers: []
-        sanitizePrompt: true
+        sanitizePrompt: false
         sanitizeUserMessages: false
         sanitizeToolResults: false
         sanitizeUserAgent: true

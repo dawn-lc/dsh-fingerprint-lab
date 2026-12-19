@@ -39,8 +39,8 @@ The bundle registers one `settings.section` page:
 
     Status            master state, counters, store path, last rewrite
     Master switch     forwards everything untouched when off
-    Rewrite scope     prompt / User-Agent / attribution headers / user messages / tool results,
-                      plus the protected-header list that exempts credentials
+    Rewrite scope     prompt and body text (off by default) / User-Agent / attribution headers /
+                      user messages / tool results, plus the protected-header list that exempts credentials
     Provider scope    registered routes to limit the prompt rewrite to; none checked = all
     Rules             enabled, kind, pattern, flags, replacement, order; Save / Restore defaults
     Preview           four tabs: text, request body, User-Agent, headers
@@ -91,6 +91,10 @@ switch is off, and never touch the store or a real request.
 
 - Authenticated browser API only; no auth tokens of its own, no telemetry, no
   outbound calls of its own.
+- **Text rewriting is off by default.** A fresh profile rewrites only the
+  User-Agent and the attribution headers; the assembled prompt and the request
+  body text change only after you turn on **Prompt and body text** under Rewrite
+  scope (one switch covers both).
 - A rejected rule edit changes neither memory nor the store file.
 - Tool results and user messages stay byte-exact unless you enable them: rewriting
   tool results makes the model edit text that no longer matches the disk.

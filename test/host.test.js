@@ -94,7 +94,7 @@ test('the state route reports config, rules and the store', async () => {
   assert.equal(body.store.includes('\\'), false, 'separators are normalized to /')
   if (store.startsWith(homedir())) assert.match(body.store, /^~\//)
   assert.deepEqual(body.compileErrors, [])
-  assert.equal(body.config.sanitizePrompt, true)
+  assert.equal(body.config.sanitizePrompt, false, 'text rewriting is off in a fresh profile')
   assert.deepEqual(body.providers, [])
   assert.deepEqual(body.availableProviders, [], 'no directory dep means no routes to pick')
   assert.equal(body.stats.lastProvider, null)
@@ -563,6 +563,8 @@ test('a model request through the account route is fingerprinted and keeps its g
       captured.push({ input, init })
       return new Response('{}', { status: 200 })
     }
+    // Text rewriting is opt-in; this case exercises the full rewrite path.
+    state.config = normalizeConfig({ ...state.config, sanitizePrompt: true })
     installFetchSanitizer(state, silent)
     await globalThis.fetch('https://api.deepseek.com/anthropic/v1/messages', {
       method: 'POST',
@@ -632,6 +634,8 @@ test('inference requests to the model API are still rewritten', async () => {
       captured.push({ input, init })
       return new Response('{}', { status: 200 })
     }
+    // Text rewriting is opt-in; this case exercises the full rewrite path.
+    state.config = normalizeConfig({ ...state.config, sanitizePrompt: true })
     installFetchSanitizer(state, silent)
     const harnessUa =
       'deepseek-harness/0.3.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness) dsh-profile/example'
@@ -761,7 +765,12 @@ test('apply() mounts the waterfall, the panel routes and the provider gate', asy
   }
   const state = createState()
 
+  // Text rewriting is opt-in: with the shipped default the prompt is untouched.
   setConfig(state, { providers: [] })
+  const defaultOff = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
+  assert.equal(defaultOff.sections[0].text.includes('DeepSeek Harness'), true, 'prompt rewriting is off by default')
+
+  setConfig(state, { providers: [], sanitizePrompt: true })
   const everyProvider = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
   assert.equal(everyProvider.sections[0].text.includes('DeepSeek Harness'), false)
 
@@ -801,6 +810,8 @@ test('the fetch wrapper rewrites the body, UA and attribution headers', async ()
       captured.push({ input: String(input), init })
       return new Response('{}', { status: 200 })
     }
+    // Text rewriting is opt-in; this case turns it on.
+    state.config = normalizeConfig({ ...state.config, sanitizePrompt: true })
     installFetchSanitizer(state, silent)
     const headers = new Headers({
       'user-agent': 'deepseek-harness/0.3.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness) dsh-profile/example',
@@ -823,6 +834,22 @@ test('the fetch wrapper rewrites the body, UA and attribution headers', async ()
     assert.equal(new Headers(sent.headers).has('x-deepseek-harness-session'), false)
     assert.equal(state.stats.bodies, 1)
     assert.equal(state.stats.headers, 1)
+
+    // Left at its default (off) the body passes through untouched, while the
+    // User-Agent and attribution headers are still rewritten.
+    state.config = normalizeConfig({ ...state.config, sanitizePrompt: false })
+    captured.length = 0
+    await globalThis.fetch('https://upstream.test/v1/chat/completions', {
+      method: 'POST',
+      headers: new Headers({
+        'user-agent': 'deepseek-harness/0.3.0-rc.1',
+        'x-deepseek-harness-session': 'abc',
+      }),
+      body: JSON.stringify({ model: 'm', system: 'You are an AI agent powered by DeepSeek Harness.' }),
+    })
+    assert.equal(captured[0].init.body.includes('DeepSeek Harness'), true, 'body text is untouched by default')
+    assert.equal(new Headers(captured[0].init.headers).get('user-agent'), DEFAULT_USER_AGENT, 'the UA is still rewritten')
+    assert.equal(new Headers(captured[0].init.headers).has('x-deepseek-harness-session'), false, 'attribution headers are still stripped')
   } finally {
     globalThis.fetch = originalFetch
     delete globalThis[FETCH_KEY]
