@@ -24,26 +24,29 @@ const CONFIG = {
 
 const compiled = compileRules(DEFAULT_RULES)
 
-test('rewrites the reference-rules sentence pair', () => {
+test('the shipped defaults scrub tokens without rewriting whole sentences', () => {
+  // The lean default set keeps the identity and path rules and drops the
+  // cosmetic sentence rewrites: prose stays the author's, only the fingerprint
+  // tokens inside it change.
   const input =
     'Tokens prefixed with @ are paths the user explicitly referenced.\n' +
     'Relative paths resolve from the workspace root; absolute paths identify files or directories on the dsh.'
   const result = sanitizeText(input, compiled)
-  assert.equal(result.changed, true)
-  assert.equal(
-    result.text,
-    'An @ prefix marks a path the user named explicitly.\n' +
-      'Relative paths are resolved against the workspace root, while absolute paths refer to files or directories on the machine.',
-  )
+  assert.equal(result.text.startsWith('Tokens prefixed with @ are paths the user explicitly referenced.'), true)
+  assert.equal(/\bdsh\b/i.test(result.text), false, result.text)
+  for (const id of ['reference-rules', 'dsh-rules', 'gui-paragraph', 'checkout-line', 'webgui-line']) {
+    assert.equal(DEFAULT_RULES.some((rule) => rule.id === id), false, id + ' is no longer shipped')
+  }
 })
 
-test('drops the identity sentence and rewrites the GUI fingerprint', () => {
+test('drops the identity sentence and scrubs the GUI brand token', () => {
   const input =
     'You are an AI agent powered by DeepSeek Harness. Use tools well.\n' +
     'You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names.'
   const result = sanitizeText(input, compiled)
   assert.equal(result.text.includes('powered by'), false)
   assert.equal(result.text.includes('DeepSeek Harness Web GUI'), false)
+  assert.equal(result.text.includes('local Web GUI'), true)
   assert.equal(result.text.includes('Use tools well.'), true)
 })
 
@@ -196,8 +199,9 @@ test('request rules are ordered, can narrow with only, and disappear when disabl
   assert.equal(requestDecision(custom, 'POST', 'https://api.deepseek.com/v1/chat/completions', headers), 'apply')
   assert.equal(requestDecision(custom, 'GET', 'https://example.com/data', headers), 'skip')
 
+  // Disabling every shipped scope rule restores blanket rewriting.
   const disabled = compileRules(
-    DEFAULT_RULES.map((rule) => (rule.id === 'skip-dsh-account' ? { ...rule, enabled: false } : rule)),
+    DEFAULT_RULES.map((rule) => (rule.kind === 'request' ? { ...rule, enabled: false } : rule)),
   )
   assert.equal(disabled.request.length, 0)
   assert.equal(
@@ -290,4 +294,48 @@ test('scanText reports what the current rules still match', () => {
   const counts = scanText('DeepSeek Harness and dsh and dsh', compiled)
   assert.equal(counts.brand, 1)
   assert.equal(counts['dsh-tokens'], 2)
+})
+
+test('the shipped defaults stay lean: eight text rules and two request skips', () => {
+  assert.deepEqual(
+    DEFAULT_RULES.map((rule) => rule.id),
+    [
+      'identity-sentence',
+      'runtime-context-lines',
+      'checkout-paragraph',
+      'dsh-home-paths',
+      'install-paths',
+      'brand',
+      'dsh-env',
+      'dsh-tokens',
+      'user-agent',
+      'attribution-headers',
+      'skip-dsh-account',
+      'skip-provider-tools',
+    ],
+  )
+  assert.equal(DEFAULT_RULES.filter((rule) => rule.kind === 'text').length, 8)
+})
+
+test('one runtime-context rule closes both install lines', () => {
+  const input = [
+    'Current DSH implementation checkout: D:\\DeepSeek Harness\\x',
+    'Current DSH Web GUI URL: http://127.0.0.1:5000',
+    'Current DSH file policy: danger-full-access.',
+  ].join('\n')
+  const result = sanitizeText(input, compiled)
+  assert.equal(result.text.includes('implementation checkout:'), false, result.text)
+  assert.equal(result.text.includes('Web GUI URL:'), false, result.text)
+  // The policy line is not a runtime-context line and must survive.
+  assert.equal(result.text.includes('file policy: danger-full-access.'), true, result.text)
+})
+
+test('the shipped provider-tools rule skips the tools endpoints on any origin', () => {
+  const request = (url) => requestDecision(compiled, 'POST', url, new Headers({ 'x-dsh-auth-token': 'grant' }))
+  assert.equal(request('https://api.deepseek.com/v1/tools/fetch'), 'skip')
+  assert.equal(request('https://api.deepseek.com/v1/tools/search?q=x'), 'skip')
+  assert.equal(request('https://relay.example/api/v1/tools/fetch'), 'skip')
+  // Everything else, including the chat completions path, stays fingerprinted.
+  assert.equal(request('https://api.deepseek.com/v1/chat/completions'), 'apply')
+  assert.equal(request('https://example.com/mytools/search'), 'apply')
 })

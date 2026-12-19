@@ -99,8 +99,11 @@ switch is off, and never touch the store or a real request.
   `name: value` per header, and decide `skip` / `only`. The shipped
   `skip-dsh-account` rule skips only the account platform queries on
   `platform.deepseek.com` / `harness.deepseek.com` — not model or tool requests
-  that carry the same account grant. No rule matching means fingerprint, so every
-  request stays modifiable; an empty or disabled list restores that completely.
+  that carry the same account grant. The shipped `skip-provider-tools` rule skips
+  the provider's own `/tools/search` and `/tools/fetch` control-plane calls on any
+  origin, since rewriting their User-Agent or attribution headers buys nothing.
+  No rule matching means fingerprint, so every request stays modifiable; an empty
+  or disabled list restores that completely.
 - Credentials are protected by the `protectedHeaders` config item (default:
   `authorization`, `proxy-authorization`, `cookie`, `x-api-key`,
   `x-dsh-auth-token`, `x-deepseek-auth-token`): no `header` rule may strip or
@@ -114,6 +117,11 @@ switch is off, and never touch the store or a real request.
 - The shipped `ua` replacement is neutral
   (`Mozilla/5.0 (compatible; local-agent/1.0)`): it names no product and does not
   advertise that fingerprints are rewritten. A rule's own `replacement` wins.
+- The shipped rule set stays lean: eight `text` rules cover identity sentences,
+  the two runtime-context lines, the `.dsh` and install paths, brand tokens and
+  `DSH_` names. A store written by an older version gains a newly shipped default
+  rule once (this release adds `skip-provider-tools`); rules you edited or deleted
+  are never overwritten or re-added.
 
 ## Behaviour worth knowing
 
@@ -141,8 +149,12 @@ switch is off, and never touch the store or a real request.
 
 `test/` covers the rules engine, body/header rewriting, the fetch wrapper, the
 assembly waterfall and its provider scope, the path display, the JSON API end to
-end, and the bundle manifest (patch, engines, client section, exports, locales,
-icon, panel registration).
+end, the bundle manifest (patch, engines, client section, exports, locales, icon,
+panel registration), and the shipped defaults against **real captured
+system-prompt text** (`test/fixtures/system-prompt.txt`): every text rule that
+real prompt text exercises must still match it, and no fingerprint token may
+survive the default rules. The fixture is captured from this installation's own
+sessions with user paths, profile name and port replaced by placeholders.
 
 ## License
 

@@ -429,6 +429,27 @@ test('a store with the old grant-header skip pattern is upgraded to destination-
   assert.equal(loadStore(customStore).rules.find((rule) => rule.id === 'skip-dsh-account').pattern, '^GET https://example\\.com/')
 })
 
+test('an older store gains the shipped provider-tools skip rule once', () => {
+  const old = freshStore()
+  saveStore(old, normalizeConfig({}), [
+    { id: 'user-agent', kind: 'ua', enabled: true, pattern: 'x/', flags: 'i', replacement: 'y' },
+  ])
+  // Rewrite the stored version to a v3 store, which shipped before the rule.
+  const raw = JSON.parse(readFileSync(old, 'utf8'))
+  raw.version = 3
+  writeFileSync(old, JSON.stringify(raw))
+  const gained = loadStore(old)
+  assert.equal(gained.rules.some((rule) => rule.id === 'skip-provider-tools'), true)
+  assert.equal(gained.rules.find((rule) => rule.id === 'user-agent').replacement, 'y', 'user rules are kept')
+
+  // A v4 store is the whole truth: deleting the rule keeps it deleted.
+  const current = freshStore()
+  saveStore(current, normalizeConfig({}), [
+    { id: 'user-agent', kind: 'ua', enabled: true, pattern: 'x/', flags: 'i', replacement: 'y' },
+  ])
+  assert.equal(loadStore(current).rules.some((rule) => rule.id === 'skip-provider-tools'), false)
+})
+
 test('any request can be rewritten when no request rule matches it', async () => {
   const store = freshStore()
   const state = makeState(store)
