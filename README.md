@@ -31,7 +31,10 @@ or open **Plugins** in the Web sidebar, choose **Add plugin**, and enter
 `dsh-fingerprint-lab`. A local checkout can be linked with
 `link:<absolute directory>` instead. Then open **Settings › Fingerprint lab**.
 
-Requires DSH `^0.3.0-rc.1` (`engines.dsh`).
+Requires DSH `^0.3.0-rc.1 || ^0.4.0-alpha.1` (`engines.dsh`). The provider scope
+reads the step's model selection, then the agent's options, then the session's
+last committed request context — the same order as DSH 0.4's built-in prompt
+variables.
 
 ## Settings panel
 

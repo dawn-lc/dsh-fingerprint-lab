@@ -680,6 +680,17 @@ test('providerOf prefers the step selection and falls back to the session', () =
   assert.equal(providerOf(null), null)
 })
 
+test('providerOf reads the DSH 0.4 agent options before the session fallback', () => {
+  const agent = { options: { provider: 'scnet' } }
+  const session = { requestContext: () => ({ provider: 'stale' }) }
+  // The built-in prompt variables resolve modelSelection.provider ?? agent.options.provider.
+  assert.equal(providerOf({ modelSelection: { provider: 'a' }, agent: { options: { provider: 'b' } } }), 'a')
+  assert.equal(providerOf({ agent, session, scope: {} }), 'scnet', 'agent options beat the session fallback')
+  assert.equal(providerOf({ agent: { options: {} }, session }), 'stale', 'an agent without a provider falls through')
+  assert.equal(providerOf({ agent: { options: { provider: '' } } }), null)
+  assert.equal(providerOf({ agent: null, session }), 'stale')
+})
+
 test('sanitizeAssembly rewrites a complete section replacement', () => {
   const state = makeState(freshStore())
   const section = {
@@ -785,6 +796,15 @@ test('apply() mounts the waterfall, the panel routes and the provider gate', asy
     async () => assembly,
   )
   assert.equal(viaSession.sections[0].text.includes('DeepSeek Harness'), false)
+
+  // DSH 0.4 assembly context: agent + session + scope, with or without the
+  // loop's modelSelection. The agent's options are the built-in fallback.
+  const viaAgent = await handler(
+    assembly,
+    { agent: { options: { provider: 'scnet' } }, session: { requestContext: () => ({ provider: 'stale' }) }, scope: {} },
+    async () => assembly,
+  )
+  assert.equal(viaAgent.sections[0].text.includes('DeepSeek Harness'), false, 'the 0.4 agent options pick the provider')
 
   const skipped = await handler(assembly, { modelSelection: { provider: 'other' } }, async () => assembly)
   assert.equal(skipped.sections[0].text.includes('DeepSeek Harness'), true, 'other providers stay untouched')

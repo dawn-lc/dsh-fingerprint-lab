@@ -1,6 +1,6 @@
 {
   "name": "dsh-fingerprint-lab",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Rewrites this DSH's outbound request fingerprints — User-Agent, attribution headers, prompt and body text — with regex rules edited in Settings › Fingerprint lab. The session log keeps the original text, the credential headers you list are never stripped, and /fp on|off toggles it from a conversation.",
   "type": "module",
   "main": "lib/index.js",
@@ -59,7 +59,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.3.0-rc.1 || ^0.4.0-alpha.1"
   },
   "scripts": {
     "test": "node --test",

@@ -12,7 +12,11 @@ test('manifest declares a bundle patch, a web client and a DSH range', () => {
   assert.equal(pkg.dsh.client.platform, 'web')
   assert.ok(Array.isArray(pkg.dsh.client.inject), 'client inject must be an array')
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
-  assert.equal(pkg.engines.dsh, '^0.3.0-rc.1', 'the running DSH release is 0.3.0-rc.1')
+  assert.equal(
+    pkg.engines.dsh,
+    '^0.3.0-rc.1 || ^0.4.0-alpha.1',
+    'accepts the running DSH 0.4.0-alpha.1 and the 0.3 line',
+  )
   assert.ok(statSync(join(root, 'cordis.patch.yml')).size > 0)
 })
 
