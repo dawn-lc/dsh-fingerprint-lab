@@ -162,6 +162,6 @@ sessions with user paths, profile name and port replaced by placeholders.
 
 ## License
 
-MIT. The fingerprint ridges in `icon.svg` are adapted from the Lucide icon
-`fingerprint` under the ISC License; see
-[docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
+The original work in this repository is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), a source-available license that is not OSI-approved open source.
+
+The fingerprint ridges in `icon.svg` are adapted from the Lucide icon `fingerprint` under the ISC License; those adapted portions remain under ISC and are not relicensed under MITNC-1.0. See [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).

@@ -6,6 +6,8 @@ The fingerprint ridges in `icon.svg` are adapted from the Lucide icon
 `fingerprint` (https://lucide.dev, https://github.com/lucide-icons/lucide),
 re-scaled and placed inside this bundle's own flask outline.
 
+This adapted third-party portion remains under the ISC License below and is not relicensed under MITNC-1.0.
+
 ```
 ISC License
 

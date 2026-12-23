@@ -42,7 +42,7 @@ test('display metadata exists in both shipped locales', () => {
 
 test('the published manifest carries the repository and license fields', () => {
   assert.equal(pkg.private, undefined, 'a published package is not private')
-  assert.equal(pkg.license, 'MIT')
+  assert.equal(pkg.license, 'SEE LICENSE IN LICENSE')
   assert.match(pkg.repository.url, /^git\+https:\/\/github\.com\/dawn-lc\/dsh-fingerprint-lab\.git$/)
   assert.match(pkg.homepage, /^https:\/\/github\.com\/dawn-lc\/dsh-fingerprint-lab/)
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('dsh-plugin'))

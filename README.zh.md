@@ -125,5 +125,6 @@ locale、图标、面板注册）。
 
 ## 许可
 
-MIT。`icon.svg` 的指纹脊线改编自 Lucide 的 `fingerprint` 图标（ISC 许可），详见
-[docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
+本仓库原创内容采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)。该许可属于 source-available 自定义许可，不是 OSI 认可的开源许可证。
+
+`icon.svg` 的指纹脊线改编自 Lucide 的 `fingerprint` 图标，适用 ISC 许可；这些改编部分不改为 MITNC-1.0，详见 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
