@@ -6,24 +6,49 @@ import { join } from 'node:path'
 
 import {
   API_PATH,
+  Config,
   apply,
   createState,
   installFetchSanitizer,
   loadStore,
+  migrateLegacyConfig,
   normalizeConfig,
+  persist as persistState,
   providerAllowed,
   providerOf,
   sanitizeAssembly,
   saveStore,
   setConfig,
   setRules,
+  STORE_VERSION,
+  writeConfig,
 } from '../lib/index.js'
+import hostPlugin from '../lib/index.js'
+import { CONFIG_KEYS, LIVE_CONFIG_KEYS } from '../lib/config.js'
 import { BODY_LIMIT, createRoutes } from '../lib/routes.js'
 import { displayPath } from '../lib/paths.js'
 import { DEFAULT_RULES, DEFAULT_USER_AGENT } from '../lib/rules.js'
 
 const silent = { info() {}, warn() {}, debug() {} }
 const FETCH_KEY = Symbol.for('dsh-fingerprint-lab.fetch')
+const STATE_KEY = Symbol.for('dsh-fingerprint-lab.state')
+
+/**
+ * A live Config the way Loader hands it to `apply`: one stable `.get()`
+ * reference per field. `update(patch)` plays the part of the settings service
+ * committing new volatile values in place.
+ */
+function liveConfig(initial) {
+  const values = normalizeConfig(initial)
+  const refs = Object.fromEntries(Object.keys(values).map((key) => [key, { get: () => values[key] }]))
+  return {
+    refs,
+    values,
+    update(patch) {
+      Object.assign(values, normalizeConfig({ ...values, ...patch }))
+    },
+  }
+}
 
 function freshStore() {
   return join(mkdtempSync(join(tmpdir(), 'fp-lab-')), 'rules.json')
@@ -751,8 +776,9 @@ test('apply() mounts the waterfall, the panel routes and the provider gate', asy
 
   const savedFetch = globalThis.fetch
   globalThis.fetch = async () => new Response('{}', { status: 200 })
+  const config = liveConfig({ storePath: store })
   try {
-    apply(ctx, { storePath: store })
+    apply(ctx, config.refs)
   } finally {
     globalThis.fetch = savedFetch
     delete globalThis[FETCH_KEY]
@@ -777,15 +803,15 @@ test('apply() mounts the waterfall, the panel routes and the provider gate', asy
   const state = createState()
 
   // Text rewriting is opt-in: with the shipped default the prompt is untouched.
-  setConfig(state, { providers: [] })
+  config.update({ providers: [] })
   const defaultOff = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
   assert.equal(defaultOff.sections[0].text.includes('DeepSeek Harness'), true, 'prompt rewriting is off by default')
 
-  setConfig(state, { providers: [], sanitizePrompt: true })
+  config.update({ providers: [], sanitizePrompt: true })
   const everyProvider = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
   assert.equal(everyProvider.sections[0].text.includes('DeepSeek Harness'), false)
 
-  setConfig(state, { providers: ['scnet'] })
+  config.update({ providers: ['scnet'] })
   const matched = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
   assert.equal(matched.sections[0].text.includes('DeepSeek Harness'), false)
   assert.equal(state.stats.lastProvider, 'scnet')
@@ -812,9 +838,14 @@ test('apply() mounts the waterfall, the panel routes and the provider gate', asy
   const unknown = await handler(assembly, {}, async () => assembly)
   assert.equal(unknown.sections[0].text.includes('DeepSeek Harness'), true, 'an unknown provider stays untouched')
 
-  setConfig(state, { providers: [], sanitizePrompt: false })
+  config.update({ providers: [], sanitizePrompt: false })
   const off = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
   assert.equal(off.sections[0].text.includes('DeepSeek Harness'), true)
+
+  // The handler reads the live references: no setConfig, no remount.
+  assert.equal(state.config.sanitizePrompt, false)
+  assert.deepEqual(state.config.providers, [])
+  delete globalThis[STATE_KEY]
 })
 
 /* ---------------------------------------------------------- fetch wrapper */
@@ -901,5 +932,442 @@ test('a disabled plugin forwards every request untouched', async () => {
   } finally {
     globalThis.fetch = originalFetch
     delete globalThis[FETCH_KEY]
+  }
+})
+
+/* ------------------------------------------------------- native Config */
+
+test('the host declares a native Config schema with every live field volatile', () => {
+  // Loader picks the default export and reads its Config; the named export is
+  // the same object for tests and tooling.
+  assert.equal(hostPlugin.Config, Config)
+  assert.equal(typeof Config, 'function')
+  assert.deepEqual(Object.keys(Config.dict), CONFIG_KEYS)
+  for (const key of LIVE_CONFIG_KEYS) {
+    assert.equal(Config.dict[key].meta.volatile, true, key + ' is a live (volatile) field')
+  }
+  // Ordinary fields stay ordinary: changing them legitimately restarts apply.
+  assert.notEqual(Config.dict.storePath.meta.volatile, true)
+  assert.notEqual(Config.dict.verbose.meta.volatile, true)
+  // The serialized schema the settings service ships keeps the volatile mark.
+  const json = JSON.stringify(Config.toJSON())
+  assert.match(json, /"volatile":true/)
+
+  const refs = Config({})
+  assert.equal(typeof refs.enabled.get, 'function', 'a parsed Config hands out live references')
+  assert.equal(refs.enabled.get(), true)
+  assert.equal(refs.sanitizePrompt.get(), false, 'text rewriting is off by default')
+  assert.equal(refs.sanitizeUserMessages.get(), false)
+  assert.equal(refs.sanitizeToolResults.get(), false)
+  assert.equal(refs.sanitizeUserAgent.get(), true)
+  assert.equal(refs.stripAttributionHeaders.get(), true)
+  assert.deepEqual(refs.providers.get(), [])
+  assert.deepEqual(refs.protectedHeaders.get(), normalizeConfig({}).protectedHeaders)
+  const custom = Config({ enabled: false, providers: ['scnet'], sanitizePrompt: true })
+  assert.equal(custom.enabled.get(), false)
+  assert.deepEqual(custom.providers.get(), ['scnet'])
+  assert.equal(custom.sanitizePrompt.get(), true)
+  assert.equal(custom.sanitizeUserMessages.get(), false, 'unspecified fields still fall back to defaults')
+})
+
+test('writeConfig normalizes a patch and persists it through the configuration editor', async () => {
+  const state = createState()
+  const values = normalizeConfig({})
+  state.config = values
+  state.sync = () => {
+    state.config = normalizeConfig(values)
+    return state.config
+  }
+  let current = { unrelated: 'kept' }
+  const edits = []
+  const entry = { id: 'dsh-fingerprint-lab' }
+  const ctx = {
+    fiber: { entry },
+    get(name) {
+      if (name !== 'configEditor') return undefined
+      return {
+        async edit(target, updater) {
+          assert.equal(target, entry)
+          edits.push(updater(current))
+          current = edits[edits.length - 1]
+        },
+      }
+    },
+  }
+  const result = await writeConfig(ctx, state, { enabled: false, providers: [' scnet ', ''], protectedHeaders: ['Cookie', 'cookie'] }, silent)
+  assert.equal(result.ok, true)
+  assert.equal(edits.length, 1)
+  assert.deepEqual(edits[0], {
+    unrelated: 'kept',
+    enabled: false,
+    providers: ['scnet'],
+    protectedHeaders: ['cookie', 'cookie'],
+  })
+  // Unknown patch keys are ignored; a patch with nothing known is a no-op.
+  await writeConfig(ctx, state, { nonsense: 1 }, silent)
+  assert.equal(edits.length, 1)
+
+  // Without a configuration editor the write is refused, not faked.
+  const refused = await writeConfig({ get: () => undefined }, state, { enabled: true }, silent)
+  assert.equal(refused.ok, false)
+  assert.equal(refused.code, 'config-unavailable')
+  // A rejected editor write is reported with its message.
+  const rejecting = {
+    fiber: { entry },
+    get: () => ({ edit: async () => { throw new Error('stale revision') } }),
+  }
+  const rejected = await writeConfig(rejecting, state, { enabled: true }, silent)
+  assert.deepEqual(rejected, { ok: false, code: 'config-rejected', error: 'stale revision' })
+})
+
+test('/config reports a refused native write instead of claiming success', async () => {
+  const store = freshStore()
+  const state = makeState(store)
+  const before = state.config.enabled
+  const routes = new Map(
+    createRoutes(state, silent, {
+      persist,
+      setRules,
+      setConfig: async () => ({ ok: false, code: 'config-rejected', error: 'stale revision' }),
+      listProviders: () => [],
+    }).map((route) => [route.path, route]),
+  )
+  const response = await post(routes, '/config', { config: { enabled: !before } })
+  assert.equal(response.status, 409)
+  const body = await response.json()
+  assert.equal(body.ok, false)
+  assert.equal(body.code, 'config-rejected')
+  assert.equal(body.error, 'stale revision')
+  assert.equal(state.config.enabled, before)
+
+  const unavailable = new Map(
+    createRoutes(state, silent, {
+      persist,
+      setRules,
+      setConfig: async () => ({ ok: false, code: 'config-unavailable', error: 'no editor' }),
+      listProviders: () => [],
+    }).map((route) => [route.path, route]),
+  )
+  const missing = await post(unavailable, '/config', { config: { enabled: true } })
+  assert.equal(missing.status, 503)
+  assert.equal((await missing.json()).code, 'config-unavailable')
+})
+
+/** A legacy (<=0.4) store: version 4 with config and rules in the same file. */
+function writeLegacyStore(store, config) {
+  writeFileSync(
+    store,
+    JSON.stringify({ version: 4, config: normalizeConfig(config), rules: DEFAULT_RULES }, null, 2),
+    'utf8',
+  )
+}
+
+test('a legacy store config is migrated once into the profile patch', async () => {
+  const store = freshStore()
+  writeLegacyStore(store, {
+    enabled: false,
+    providers: ['scnet', 'deepseek-account'],
+    sanitizePrompt: true,
+    protectedHeaders: [],
+  })
+  const state = createState()
+  state.store = store
+  state.config = normalizeConfig({})
+  const stored = loadStore(store)
+  assert.equal(stored.version, 4)
+  assert.equal(stored.config.enabled, false, 'a v4 store still exposes its config')
+  state.legacy = stored.config
+
+  let current = { unrelated: 'kept', sanitizeUserAgent: false }
+  const edits = []
+  const notices = []
+  const log = { info: (message) => notices.push(message), warn: (message) => notices.push('WARN ' + message) }
+  const ctx = {
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    get: (name) =>
+      name === 'configEditor'
+        ? { edit: async (_entry, updater) => { edits.push(updater(current)); current = edits[edits.length - 1] } }
+        : undefined,
+  }
+  const result = await migrateLegacyConfig(ctx, state, log)
+  assert.equal(result.ok, true)
+  assert.equal(result.migrated, true)
+  assert.equal(edits.length, 1)
+  // Only values a user changed are written; untouched defaults stay inherited.
+  assert.deepEqual(edits[0], {
+    unrelated: 'kept',
+    sanitizeUserAgent: false,
+    enabled: false,
+    providers: ['scnet', 'deepseek-account'],
+    sanitizePrompt: true,
+    protectedHeaders: [],
+  })
+  assert.equal(state.legacy, null)
+  assert.match(notices.join('\n'), /migrated store configuration/)
+
+  const onDisk = JSON.parse(readFileSync(store, 'utf8'))
+  assert.equal(onDisk.version, STORE_VERSION)
+  assert.equal('config' in onDisk, false, 'the migrated config block is dropped from the store')
+  assert.equal(onDisk.rules.length, DEFAULT_RULES.length)
+
+  // A second run has nothing left to migrate.
+  const again = await migrateLegacyConfig(ctx, state, log)
+  assert.deepEqual(again, { ok: true, migrated: false })
+  assert.equal(edits.length, 1)
+})
+
+test('legacy migration never overrides an explicit profile value and survives a refusal', async () => {
+  const store = freshStore()
+  writeLegacyStore(store, { providers: ['scnet'], sanitizeToolResults: true })
+  const state = createState()
+  state.store = store
+  state.config = normalizeConfig({})
+  state.legacy = loadStore(store).config
+
+  // Profile already pins providers: that value wins; the other field migrates.
+  let current = { providers: ['deepseek-official'] }
+  let written
+  const accepting = {
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    get: () => ({ edit: async (_entry, updater) => { written = updater(current); current = written } }),
+  }
+  const ok = await migrateLegacyConfig(accepting, state, silent)
+  assert.equal(ok.ok, true)
+  assert.deepEqual(written.providers, ['deepseek-official'])
+  assert.equal(written.sanitizeToolResults, true)
+  assert.equal(JSON.parse(readFileSync(store, 'utf8')).version, STORE_VERSION)
+
+  // Now a refused migration: the snapshot stays in the store for the next start.
+  const store2 = freshStore()
+  writeLegacyStore(store2, { providers: ['scnet'], sanitizeToolResults: true })
+  const state2 = createState()
+  state2.store = store2
+  state2.config = normalizeConfig({})
+  state2.legacy = loadStore(store2).config
+  const warnings = []
+  const refusing = {
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    get: () => ({ edit: async () => { throw new Error('patch is read-only') } }),
+  }
+  const failed = await migrateLegacyConfig(refusing, state2, { info() {}, warn: (message) => warnings.push(message) })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'config-rejected')
+  assert.equal(state2.legacy !== null, true, 'the legacy snapshot is retained for a retry')
+  assert.match(warnings.join('\n'), /patch is read-only/)
+  persistState(state2)
+  const kept = JSON.parse(readFileSync(store2, 'utf8'))
+  assert.equal(kept.config.providers[0], 'scnet', 'an unmigrated snapshot is written back, not lost')
+  assert.equal(loadStore(store2).config.sanitizeToolResults, true)
+
+  // A store whose legacy config equals the shipped defaults needs no editor.
+  const store3 = freshStore()
+  writeLegacyStore(store3, {})
+  const state3 = createState()
+  state3.store = store3
+  state3.config = normalizeConfig({})
+  state3.legacy = loadStore(store3).config
+  const noop = await migrateLegacyConfig({}, state3, silent)
+  assert.deepEqual(noop, { ok: true, migrated: false })
+  assert.equal(state3.legacy, null)
+  assert.equal('config' in JSON.parse(readFileSync(store3, 'utf8')), false)
+  delete globalThis[STATE_KEY]
+})
+
+test('apply() migrates a legacy store after mounting and reads volatile updates live', async () => {
+  const store = freshStore()
+  writeLegacyStore(store, { providers: ['scnet'], sanitizePrompt: true })
+  const config = liveConfig({ storePath: store })
+  const edits = []
+  let current = {}
+  const listeners = new Map()
+  const ctx = {
+    logger: silent,
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    on(event, handler) {
+      listeners.set(event, handler)
+      return () => {}
+    },
+    get(name) {
+      if (name !== 'configEditor') return undefined
+      return {
+        edit: async (_entry, updater) => {
+          edits.push(updater(current))
+          current = edits[edits.length - 1]
+          config.update(current)
+        },
+      }
+    },
+    inject() {},
+  }
+  const savedFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('{}', { status: 200 })
+  try {
+    apply(ctx, config.refs)
+    // apply (and anything it schedules) runs in Loader's HMR transaction, where
+    // the config editor refuses to write. Nothing is written from inside apply;
+    // the legacy values keep applying in memory until the migration commits.
+    assert.deepEqual(edits, [], 'apply never writes through the config editor')
+    const early = createState()
+    assert.deepEqual(early.config.providers, ['scnet'], 'legacy values are active before the migration commits')
+    assert.equal(early.config.sanitizePrompt, true)
+    assert.equal(JSON.parse(readFileSync(store, 'utf8')).version, 4, 'the legacy snapshot stays until migrated')
+
+    // The first real use (an outbound fetch) runs outside the HMR transaction.
+    await globalThis.fetch('https://upstream.test/v1/headers', { headers: { 'x-test': '1' } })
+    await new Promise((resolve) => setImmediate(resolve))
+  } finally {
+    globalThis.fetch = savedFetch
+    delete globalThis[FETCH_KEY]
+  }
+  assert.equal(edits.length, 1)
+  assert.deepEqual(edits[0], { providers: ['scnet'], sanitizePrompt: true })
+  assert.equal('config' in JSON.parse(readFileSync(store, 'utf8')), false)
+  const state = createState()
+  assert.equal(state.legacy, null)
+  assert.deepEqual(state.config.providers, ['scnet'], 'the migrated volatile values are live')
+
+  // A live edit after apply reaches the prompt gate without remounting.
+  const handler = listeners.get('system-prompt/assemble')
+  const assembly = {
+    sections: [{ name: 'dsh', order: 1, text: 'You are an AI agent powered by DeepSeek Harness.', complete: false }],
+    contexts: [],
+    variables: {},
+  }
+  const rewritten = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
+  assert.equal(rewritten.sections[0].text.includes('DeepSeek Harness'), false)
+  config.update({ sanitizePrompt: false })
+  const untouched = await handler(assembly, { modelSelection: { provider: 'scnet' } }, async () => assembly)
+  assert.equal(untouched.sections[0].text.includes('DeepSeek Harness'), true, 'turning the live field off is seen at once')
+  delete globalThis[STATE_KEY]
+})
+
+test('/fp on|off writes the master switch through the configuration editor', async () => {
+  const store = freshStore()
+  // An existing v5 rules store: the switch must never be written into it.
+  saveStore(store, DEFAULT_RULES)
+  const config = liveConfig({ storePath: store })
+  const registered = new Map()
+  const edits = []
+  let current = {}
+  const ctx = {
+    logger: silent,
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    on() {
+      return () => {}
+    },
+    get(name) {
+      if (name !== 'configEditor') return undefined
+      return {
+        edit: async (_entry, updater) => {
+          edits.push(updater(current))
+          current = edits[edits.length - 1]
+          config.update(current)
+        },
+      }
+    },
+    inject(names, callback) {
+      if (names[0] !== 'commands') return
+      callback({
+        effect(fn) {
+          return fn()
+        },
+        commands: {
+          register(definition) {
+            registered.set(definition.name, definition)
+            return () => {}
+          },
+        },
+      })
+    },
+  }
+  const savedFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('{}', { status: 200 })
+  try {
+    apply(ctx, config.refs)
+    const fp = registered.get('fp')
+    assert.ok(fp, '/fp is registered')
+    const off = await fp.handler({ rawInput: 'off' })
+    assert.equal(off.kind, 'success')
+    assert.match(off.text, /OFF/)
+    assert.equal(config.values.enabled, false)
+    assert.deepEqual(edits, [{ enabled: false }], 'only the switch is written')
+    const onDisk = JSON.parse(readFileSync(store, 'utf8'))
+    assert.equal('config' in onDisk, false, 'the switch is not written into the rules store')
+
+    const on = await fp.handler({ rawInput: 'on' })
+    assert.equal(on.kind, 'success')
+    assert.match(on.text, /ACTIVE/)
+    assert.equal(config.values.enabled, true)
+    assert.equal(edits.length, 2)
+    assert.equal(edits[1].enabled, true)
+
+    // Without an editor the command reports an error instead of pretending.
+    delete ctx.get
+    const refused = await fp.handler({ rawInput: 'off' })
+    assert.equal(refused.kind, 'error')
+    assert.match(refused.text, /could not save the switch/)
+    assert.equal(config.values.enabled, true)
+  } finally {
+    globalThis.fetch = savedFetch
+    delete globalThis[FETCH_KEY]
+    delete globalThis[STATE_KEY]
+  }
+})
+
+test('a legacy migration refused by an HMR transaction retries on the next use', async () => {
+  const store = freshStore()
+  writeLegacyStore(store, { providers: ['scnet'], sanitizeToolResults: true })
+  const config = liveConfig({ storePath: store })
+  let attempts = 0
+  const edits = []
+  let current = {}
+  const ctx = {
+    logger: silent,
+    on() {
+      return () => {}
+    },
+    fiber: { entry: { id: 'dsh-fingerprint-lab' } },
+    get: () => ({
+      async edit(_entry, updater) {
+        attempts += 1
+        // What the real config editor says when called from inside Loader's
+        // HMR transaction: apply() and everything it schedules lands there.
+        if (attempts === 1) throw new Error('HMR transactions cannot be nested')
+        edits.push(updater(current))
+        current = edits[edits.length - 1]
+        config.update(current)
+      },
+    }),
+    inject() {},
+  }
+  const savedFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('{}', { status: 200 })
+  try {
+    apply(ctx, config.refs)
+    const state = createState()
+    assert.deepEqual(state.config.providers, ['scnet'], 'the legacy values stay active in memory')
+    const first = await state.kickMigration()
+    assert.equal(first.ok, false)
+    assert.match(first.error, /HMR transactions cannot be nested/)
+    assert.equal(state.legacy !== null, true, 'the transactional refusal keeps the snapshot')
+    assert.equal(JSON.parse(readFileSync(store, 'utf8')).version, 4)
+
+    // The next use is outside the transaction and migrates for real.
+    const second = await state.kickMigration()
+    assert.equal(second.ok, true)
+    assert.equal(second.migrated, true)
+    assert.equal(attempts, 2)
+    assert.deepEqual(edits, [{ providers: ['scnet'], sanitizeToolResults: true }])
+    assert.equal(state.legacy, null)
+    assert.equal('config' in JSON.parse(readFileSync(store, 'utf8')), false)
+
+    // Nothing left: later uses do not touch the editor again.
+    const third = await state.kickMigration()
+    assert.deepEqual(third, { ok: true, migrated: false })
+    assert.equal(attempts, 2)
+  } finally {
+    globalThis.fetch = savedFetch
+    delete globalThis[FETCH_KEY]
+    delete globalThis[STATE_KEY]
   }
 })

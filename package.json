@@ -1,7 +1,7 @@
 {
   "name": "dsh-fingerprint-lab",
-  "version": "0.4.0",
-  "description": "Rewrites this DSH's outbound request fingerprints — User-Agent, attribution headers, prompt and body text — with regex rules edited in Settings › Fingerprint lab. The session log keeps the original text, the credential headers you list are never stripped, and /fp on|off toggles it from a conversation.",
+  "version": "0.5.0",
+  "description": "Rewrites this DSH's outbound request fingerprints — User-Agent, attribution headers, prompt and body text — with regex rules edited in Settings › Fingerprint lab. Its switches are native DSH plugin configuration (Plugins › dsh-fingerprint-lab › Configuration), saved in the profile patch and applied live. The session log keeps the original text, the credential headers you list are never stripped, and /fp on|off toggles it from a conversation.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -61,8 +61,14 @@
     "node": ">=20",
     "dsh": "^0.3.0-rc.1 || ^0.4.0-alpha.1"
   },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.0 || >=3.20.2-alpha.3 <4.0.0"
+  },
   "scripts": {
     "test": "node --test",
-    "check": "node --check lib/index.js && node --check lib/routes.js && node --check lib/rules.js && node --check lib/paths.js && node --check lib/client.js && node --test"
+    "check": "node --check lib/index.js && node --check lib/config.js && node --check lib/routes.js && node --check lib/rules.js && node --check lib/paths.js && node --check lib/client.js && node --test"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.1"
   }
 }

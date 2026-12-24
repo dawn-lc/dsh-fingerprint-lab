@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fingerprint lab",
-    "description": "Rewrites this DSH's outbound request fingerprints — User-Agent, attribution headers, prompt and body text — using regex rules you edit in Settings › Fingerprint lab. The session log keeps the original text, the credential headers you list are never stripped, and /fp on|off toggles it from a conversation."
+    "description": "Rewrites this DSH's outbound request fingerprints — User-Agent, attribution headers, prompt and body text — using regex rules you edit in Settings › Fingerprint lab. Its switches are native DSH plugin configuration, edited in Plugins › Fingerprint lab › Configuration and saved live in the profile. The session log keeps the original text, the credential headers you list are never stripped, and /fp on|off toggles it from a conversation."
   }
 }

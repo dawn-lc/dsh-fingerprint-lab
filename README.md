@@ -1,7 +1,9 @@
 # dsh-fingerprint-lab
 
-Rule-driven rewrite of this DSH's outbound request fingerprints, edited from a
-Settings page. Every fingerprint is a rule row, not a constant in the source.
+Rule-driven rewrite of this DSH's outbound request fingerprints. The rules are
+edited from a Settings page; the master switch and rewrite scopes are native DSH
+plugin configuration, saved live from the Configuration card on the Plugins page.
+Every fingerprint is a rule row, not a constant in the source.
 
 [中文说明](README.zh.md)
 
@@ -9,7 +11,8 @@ Settings page. Every fingerprint is a rule row, not a constant in the source.
 
     system-prompt/assemble waterfall   text rules rewrite sections and runtime contexts
     globalThis.fetch wrapper           JSON body (system / messages / tools), User-Agent, attribution headers
-    /api/local/dsh-fingerprint-lab/*   authenticated JSON API used by the panel
+    Config (native DSH configuration)  master switch, rewrite scopes, protected headers, provider scope (volatile fields)
+    /api/local/dsh-fingerprint-lab/*   authenticated JSON API used by the rules panel, preview and status
     /fp command                        status, on, off, rules, reload
 
 A rule is JSON:
@@ -19,7 +22,9 @@ A rule is JSON:
 
 `action` exists only for the kinds that use one (`header`: strip / replace,
 `request`: skip / only). Rules are stored in `<dsh home>/.dsh/fingerprint-lab.json`
-and recompiled on save, so an edit applies to the next request.
+and recompiled on save, so an edit applies to the next request. Configuration
+items are not in that file: DSH keeps them in the profile's `cordis.patch.yml`
+(see below).
 
 ## Install
 
@@ -29,30 +34,86 @@ Into a profile, from npm:
 
 or open **Plugins** in the Web sidebar, choose **Add plugin**, and enter
 `dsh-fingerprint-lab`. A local checkout can be linked with
-`link:<absolute directory>` instead. Then open **Settings › Fingerprint lab**.
+`link:<absolute directory>` instead. Then open **Plugins › Fingerprint lab ›
+Settings** (the Configuration area of the `dsh-fingerprint-lab` bundle page) for
+the switches, or **Settings › Fingerprint lab** for the rules and preview.
 
 Requires DSH `^0.3.0-rc.1 || ^0.4.0-alpha.1` (`engines.dsh`). The provider scope
 reads the step's model selection, then the agent's options, then the session's
 last committed request context — the same order as DSH 0.4's built-in prompt
 variables.
 
-## Settings panel
+## Configuration items: native DSH Config
 
-The bundle registers one `settings.section` page:
+The master switch, rewrite scopes, protected-header list and provider scope are
+native DSH configuration items in the plugin's `Config` schema (`lib/config.js`),
+and every runtime field is declared `.volatile()`. DSH's settings service
+projects and validates them, the configuration editor saves each edit into the
+active profile's Cordis patch (or the home patch when it overrides the row), and
+the change is committed into the running plugin through stable references — no
+restart, no page refresh.
 
-    Status            master state, counters, store path, last rewrite
-    Master switch     forwards everything untouched when off
-    Rewrite scope     prompt and body text (off by default) / User-Agent / attribution headers /
-                      user messages / tool results, plus the protected-header list that exempts credentials
-    Provider scope    registered routes to limit the prompt rewrite to; none checked = all
-    Rules             enabled, kind, pattern, flags, replacement, order; Save / Restore defaults
-    Preview           four tabs: text, request body, User-Agent, headers
-    Manual            kinds, ordering, scope and storage notes
+The form lives in the **Configuration** area of the **Plugins › Fingerprint lab ›
+Settings** page (the `plugins.bundle.config` slot, keyed by the bundle name
+`dsh-fingerprint-lab`, driven by the live form of
+`ctx.configForms.get('dsh-fingerprint-lab')`), and is mirrored at the top of
+**Settings › Fingerprint lab**. Both surfaces read and write the same form, so
+their values always agree.
 
-The switches save immediately; rule rows save with **Save rules**, which refuses
-an invalid regular expression. The panel talks to the Host through
-`/api/local/dsh-fingerprint-lab/*` on the shared authenticated connection
-channel; no loopback-only page is used.
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Master switch; off forwards everything untouched and keeps the rules |
+| `providers` | `[]` | Only these providers get the prompt rewrite; empty = all. Does not scope bodies, UA or headers |
+| `sanitizePrompt` | `false` | Master switch for prompt and request-body text rewriting (off by default) |
+| `sanitizeUserMessages` | `false` | Also rewrite user messages when text rewriting is on |
+| `sanitizeToolResults` | `false` | Also rewrite tool results when text rewriting is on |
+| `sanitizeUserAgent` | `true` | Replace the User-Agent when a `ua` rule matches |
+| `stripAttributionHeaders` | `true` | Strip attribution headers when a `header` rule matches |
+| `protectedHeaders` | six credential header names | Header names no header rule ever touches |
+| `storePath` | `''` | Rules file; ordinary field, changing it restarts the plugin |
+| `verbose` | `false` | Ordinary field, changing it restarts the plugin |
+
+`storePath` and `verbose` are not volatile: changing them restarts the plugin
+like any ordinary configuration, and `apply` reads them again. The bundle's
+`cordis.patch.yml` no longer declares static `config` defaults — the schema
+defaults are the shipped values and the profile stores only fields you changed
+explicitly. You can also edit the profile's `cordis.patch.yml` directly (or
+write through `dsh-config-editor`) to set these fields.
+
+Upgrading from 0.4 or earlier, the legacy plugin store's `config` block is
+migrated once into the profile patch on the plugin's first real use (opening a
+panel, `/fp`, or one model request): only fields that differ from the shipped
+defaults are written and an explicit profile value is never overridden; the old
+`config` block is then dropped and the store keeps the rules only. Until the
+migration commits, the legacy values keep applying in memory. The write goes
+through the configuration editor, which refuses to be nested inside Loader's HMR
+transaction — and `apply` plus everything it schedules runs inside that
+transaction — so the migration is kicked off by the first real use instead of
+from `apply`.
+
+## Rules panel
+
+The bundle still registers one `settings.section` page, **Settings › Fingerprint
+lab**, with the same native configuration controls mirrored at the top plus the
+rules part:
+
+    Status        master state, counters, rules store path, last rewrite
+    Config        the native configuration controls (same as the Plugins-page card)
+    Rules         enabled, kind, pattern, flags, replacement, order; Save / Restore defaults
+    Preview       four tabs: text, request body, User-Agent, headers
+    Manual        kinds, ordering, scope and storage notes
+
+The configuration controls call the shared form returned by
+`ctx.configForms.get('dsh-fingerprint-lab')` (`getSnapshot` / `subscribe` /
+`set`); DSH's settings service validates the complete Config and persists it into
+the profile patch. The Plugins-page card is registered only while the Host
+serves the namespace, via `configForms.whileServed(['dsh-fingerprint-lab'], …)` —
+the same pattern `dsh-context` uses. When the service is unavailable (an older
+client host), the controls fall back to the `/config` route, which persists
+through the same configuration editor and no longer writes the plugin store.
+Rule rows save with **Save rules**, which refuses an invalid regular expression;
+rules, preview and `/state` still use `/api/local/dsh-fingerprint-lab/*` on the
+shared authenticated connection channel, with no loopback-only page.
 
 ## What each boundary can do
 
@@ -111,7 +172,7 @@ switch is off, and never touch the store or a real request.
   origin, since rewriting their User-Agent or attribution headers buys nothing.
   No rule matching means fingerprint, so every request stays modifiable; an empty
   or disabled list restores that completely.
-- Credentials are protected by the `protectedHeaders` config item (default:
+- Credentials are protected by the native `protectedHeaders` config item (default:
   `authorization`, `proxy-authorization`, `cookie`, `x-api-key`,
   `x-dsh-auth-token`, `x-deepseek-auth-token`): no `header` rule may strip or
   replace those names, and the header preview honours the same list. An explicit
@@ -138,15 +199,20 @@ switch is off, and never touch the store or a real request.
 - A `complete` prompt section is restored from its replacement after the
   waterfall; that replacement is rewritten too, so the identity does not survive
   the restore.
-- The panel is the editor of record: a value it saves wins over the static
-  defaults in the bundle patch, so a toggle survives a restart.
+- The native `Config` is the editor of record for configuration: a form change
+  is saved into the profile patch and survives a restart, while the plugin's own
+  store remains the source of truth for rules. A configuration saved by an older
+  version in the plugin store is migrated once; afterwards the store carries no
+  `config` block.
 - To restrict processing to model and tool traffic instead, add an `only` rule for
   it followed by a catch-all `skip` rule (e.g. pattern `^`, flags `m`).
 
 ## Limits
 
-- The store file defaults to the DSH home: `.dsh/fingerprint-lab.json`; override
-  it with the `storePath` config item.
+- The rules store file defaults to the DSH home: `.dsh/fingerprint-lab.json`;
+  override it with the native `storePath` config item (an ordinary field, so
+  changing it restarts the plugin). Configuration itself lives in the profile's
+  Cordis patch, not in that file.
 - Editing rules changes what this DSH sends. It does not change providers,
   models, routes, credentials or tool names.
 
@@ -156,8 +222,11 @@ switch is off, and never touch the store or a real request.
 
 `test/` covers the rules engine, body/header rewriting, the fetch wrapper, the
 assembly waterfall and its provider scope, the path display, the JSON API end to
-end, the bundle manifest (patch, engines, client section, exports, locales, icon,
-panel registration), and the shipped defaults against **real captured
+end, the native `Config` schema (volatile marks and defaults), configuration
+writes and the legacy-store migration (including the HMR-transaction retry),
+the client `configForms` wiring and configuration-card rendering, the bundle
+manifest (patch, engines, peerDependencies, client section, exports, locales,
+icon, panel registration), and the shipped defaults against **real captured
 system-prompt text** (`test/fixtures/system-prompt.txt`): every text rule that
 real prompt text exercises must still match it, and no fingerprint token may
 survive the default rules. The fixture is captured from this installation's own

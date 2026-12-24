@@ -102,3 +102,37 @@ test('the host half serves the panel API instead of a standalone page', () => {
     assert.match(routes, new RegExp("API_PATH \\+ '" + path + "'"))
   }
 })
+
+test('the host half declares the native Config contract and its Schemastery peer', () => {
+  const index = readFileSync(join(root, 'lib', 'index.js'), 'utf8')
+  const config = readFileSync(join(root, 'lib', 'config.js'), 'utf8')
+  assert.ok(statSync(join(root, 'lib', 'config.js')).isFile())
+  assert.match(config, /from '@deepseek-ai\/schemastery'/)
+  assert.match(config, /export const Config = Schema\.object\(/)
+  for (const field of ['enabled', 'providers', 'sanitizePrompt', 'sanitizeUserMessages', 'sanitizeToolResults', 'sanitizeUserAgent', 'stripAttributionHeaders', 'protectedHeaders']) {
+    assert.match(config, new RegExp(field + ': Schema\\.'), field + ' is declared')
+  }
+  // Loader unwraps `export default`, so Config must sit on that object too.
+  assert.match(index, /export default \{ name, apply, Config \}/)
+  assert.match(pkg.peerDependencies['@deepseek-ai/schemastery'], /\^3\.20\.0/)
+  assert.match(pkg.devDependencies['@deepseek-ai/schemastery'], /\^3\.20\./)
+  assert.match(pkg.scripts.check, /node --check lib\/config\.js/)
+  // The bundle patch carries no static config: schema defaults are the shipped
+  // values and the profile only stores explicit overrides.
+  const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
+  assert.doesNotMatch(patch, /^\s+config:/m)
+})
+
+test('the client attaches configForms and registers the Plugins-page card', () => {
+  const source = readFileSync(join(root, 'lib', 'client.js'), 'utf8')
+  assert.match(source, /ctx\.inject\(\['configForms'\]/)
+  assert.match(source, /forms\.get\(CONFIG_NS\)/)
+  assert.match(source, /forms\.whileServed\(\[CONFIG_NS\]/)
+  assert.match(source, /'plugins\.bundle\.config'/)
+  assert.match(source, /key: CONFIG_NS/)
+  assert.match(source, /CONFIG_NS = 'dsh-fingerprint-lab'/)
+  // The settings section still mounts the same shared configuration editor.
+  assert.match(source, /mode: 'settings'/)
+  assert.match(source, /mode: 'native'/)
+  assert.match(source, /save: \(patch\) => configFace\.set\(patch\)/)
+})
