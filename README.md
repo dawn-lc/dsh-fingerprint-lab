@@ -115,6 +115,14 @@ Rule rows save with **Save rules**, which refuses an invalid regular expression;
 rules, preview and `/state` still use `/api/local/dsh-fingerprint-lab/*` on the
 shared authenticated connection channel, with no loopback-only page.
 
+Both configuration surfaces and the rules panel share one visual language,
+matching `dsh-change` and the other locally maintained plugins: 16px/600
+section titles, 14px option labels, 12px supporting copy, `--dsw-alias-*` theme
+tokens, 36×20 pill switches, 32px inputs, and consistent spacing, radii, focus
+rings, and typography across rule editing and preview. The shared rules live
+under the plugin's own `.fpl-*` scope; selectors, keyboard behavior, and writes
+through ConfigForms are unchanged by the style unification.
+
 ## What each boundary can do
 
 | Boundary | Rewrites | Provider scoped |
@@ -236,4 +244,4 @@ sessions with user paths, profile name and port replaced by placeholders.
 
 The original work in this repository is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), a source-available license that is not OSI-approved open source.
 
-The fingerprint ridges in `icon.svg` are adapted from the Lucide icon `fingerprint` under the ISC License; those adapted portions remain under ISC and are not relicensed under MITNC-1.0. See [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
+The white fingerprint glyph in `icon.svg` is Phosphor Icons Fill `fingerprint` (@phosphor-icons/core 2.1.1) under the MIT License, placed on a gradient backplate composed for this plugin. The adapted glyph remains under MIT and is not relicensed under MITNC-1.0; the backplate and composition are original work under MITNC-1.0. Earlier versions through 0.5.0 used a Lucide-derived fingerprint; its ISC notice is kept as history. See [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).

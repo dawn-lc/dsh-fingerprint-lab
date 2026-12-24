@@ -66,13 +66,21 @@ test('the icon is a small self-contained svg with local references only', () => 
   assert.match(icon, /^<svg[\s>]/)
   assert.match(icon, /viewBox="0 0 36 36"/)
   assert.doesNotMatch(icon, /href=|<image|<script|foreignObject|<style/)
-  // Any url() must be a local fragment reference (the ridge gradient).
+  // Any url() must be a local fragment reference (the backplate gradient).
   for (const match of icon.matchAll(/url\(([^)]*)\)/g)) {
     assert.ok(
       match[1].trim().replace(/^['"]|['"]$/g, '').startsWith('#'),
       'only local url(#id) references: ' + match[0],
     )
   }
+  assert.match(icon, /Phosphor Icons Fill "fingerprint".*MIT/)
+  assert.match(icon, /linearGradient id="fpl-backplate"/)
+  assert.match(icon, /fill="url\(#fpl-backplate\)"/)
+  assert.match(icon, /fill="#FFFFFF"/, 'the backplate carries the fingerprint as a white foreground mark')
+  const notices = readFileSync(join(root, 'docs', 'THIRD-PARTY-NOTICES.md'), 'utf8')
+  assert.match(notices, /Current icon \(0\.5\.1 and later\) — Phosphor Icons `fingerprint`/)
+  assert.match(notices, /MIT License[\s\S]*Copyright \(c\) 2023 Phosphor Icons/)
+  assert.match(notices, /Historical notice \(versions before 0\.5\.1\) — Lucide `fingerprint`/)
 })
 
 test('the client module registers a settings section under the package name', () => {

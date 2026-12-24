@@ -90,6 +90,11 @@ configuration editor 写入，而它拒绝在 Loader 的 HMR 事务（`apply` �
 不再写插件存储。规则行用 **保存规则** 提交到插件存储文件，非法正则会当场被拒绝；规则、预览与
 `/state` 仍通过共享的已认证连接通道访问 `/api/local/dsh-fingerprint-lab/*`，不使用仅回环页面。
 
+两处配置界面与规则面板共享同一套视觉规范（与 `dsh-change` 等自维护插件一致）：分区标题
+16px/600、选项标签 14px、辅助说明 12px，使用 `--dsw-alias-*` 主题变量；布尔选项统一为 36×20
+胶囊开关，输入控件高 32px，规则编辑和预览沿用相同的间距、圆角、焦点轮廓与字号。样式只定义在插件
+自己的 `.fpl-*` 作用域内；定位、键盘操作与写入 ConfigForms 的行为不因样式统一而改变。
+
 ## 两个边界的分工
 
 | 边界 | 改写内容 | 是否按 provider 区分 |
@@ -173,4 +178,4 @@ store 配置迁移（含 HMR 事务重试）、客户端 `configForms` 接线与
 
 本仓库原创内容采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)。该许可属于 source-available 自定义许可，不是 OSI 认可的开源许可证。
 
-`icon.svg` 的指纹脊线改编自 Lucide 的 `fingerprint` 图标，适用 ISC 许可；这些改编部分不改为 MITNC-1.0，详见 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
+`icon.svg` 中白色的指纹字形取自 Phosphor Icons Fill `fingerprint`（@phosphor-icons/core 2.1.1），适用 MIT 许可，置入本插件设计的渐变底衬；改编字形继续适用 MIT，不改为 MITNC-1.0，底衬与组合为原创内容。0.5.0 及更早版本使用的是 Lucide 派生指纹，其 ISC 声明作为历史保留。详见 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
